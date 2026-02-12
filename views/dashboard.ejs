@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+</head>
+<body class="bg-light">
+  <div class="container mt-5">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+      <h1>Dashboard</h1>
+      <button id="logoutBtn" class="btn btn-danger">Logout</button>
+    </div>
+    <div id="userInfo" class="mb-4"></div>
+
+    <!-- Create Task Form -->
+    <div class="card shadow mb-4">
+      <div class="card-body">
+        <h3 class="card-title">Create New Task</h3>
+        <form id="createTaskForm">
+          <div class="mb-3">
+            <label for="title" class="form-label">Title</label>
+            <input type="text" name="title" id="title" class="form-control" required>
+          </div>
+          <div class="mb-3">
+            <label for="description" class="form-label">Description</label>
+            <textarea name="description" id="description" class="form-control" rows="3" required></textarea>
+          </div>
+          <div id="userSelectDiv" class="mb-3" style="display: none;">
+            <label for="userId" class="form-label">Assign to User</label>
+            <select name="userId" id="userId" class="form-control">
+              <!-- Options will be populated by JS -->
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary">Create Task</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Tasks List -->
+    <div class="card shadow">
+      <div class="card-body">
+        <h3 class="card-title" id="tasksTitle">Your Tasks</h3>
+        <div id="tasksList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Task Modal -->
+  <div class="modal fade" id="editTaskModal" tabindex="-1" aria-labelledby="editTaskModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="editTaskModalLabel">Edit Task</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <form id="editTaskForm">
+            <input type="hidden" id="editTaskId">
+            <div class="mb-3">
+              <label for="editTitle" class="form-label">Title</label>
+              <input type="text" name="title" id="editTitle" class="form-control" required>
+            </div>
+            <div class="mb-3">
+              <label for="editDescription" class="form-label">Description</label>
+              <textarea name="description" id="editDescription" class="form-control" rows="3" required></textarea>
+            </div>
+            <div class="mb-3">
+              <label for="editStatus" class="form-label">Status</label>
+              <select name="status" id="editStatus" class="form-control">
+                <option value="pending">Pending</option>
+                <option value="in-progress">In Progress</option>
+                <option value="completed">Completed</option>
+              </select>
+            </div>
+            <button type="submit" class="btn btn-primary">Update Task</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    const token = localStorage.getItem('token');
+    const user = JSON.parse(localStorage.getItem('user'));
+
+    if (!token || !user) {
+      window.location.href = '/';
+    }
+
+    // Display user info
+    document.getElementById('userInfo').innerHTML = `<p>Welcome, ${user.name} (${user.role})</p>`;
+
+    // Set tasks title based on role
+    document.getElementById('tasksTitle').textContent = user.role === 'admin' ? 'All Tasks' : 'Your Tasks';
+
+    // Show user select for admin
+    if (user.role === 'admin') {
+      document.getElementById('userSelectDiv').style.display = 'block';
+      fetchUsers();
+    }
+
+    // Logout
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.location.href = '/';
+    });
+
+    // Fetch and display tasks
+    async function fetchTasks() {
+      try {
+        const response = await fetch('/api/v1/tasks/get', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const tasks = await response.json();
+        displayTasks(tasks);
+      } catch (error) {
+        console.error('Error fetching tasks:', error);
+      }
+    }
+
+    function displayTasks(tasks) {
+      const tasksList = document.getElementById('tasksList');
+      tasksList.innerHTML = '';
+      if (tasks.length === 0) {
+        tasksList.innerHTML = '<p>No tasks found.</p>';
+        return;
+      }
+      tasks.forEach(task => {
+        const taskDiv = document.createElement('div');
+        taskDiv.className = 'border p-3 mb-3 rounded';
+        taskDiv.innerHTML = `
+          <h5>${task.title}</h5>
+          <p>${task.description}</p>
+          <p><strong>Status:</strong> ${task.status}</p>
+          ${user.role === 'admin' ? `<p><strong>User:</strong> ${task.user.name} (${task.user.email})</p>` : ''}
+          <button class="btn btn-warning btn-sm me-2" onclick="editTask('${task._id}', '${task.title}', '${task.description}', '${task.status}')">Edit</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteTask('${task._id}')">Delete</button>
+        `;
+        tasksList.appendChild(taskDiv);
+      });
+    }
+
+    // Create task
+    document.getElementById('createTaskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const formData = new FormData(e.target);
+      const data = Object.fromEntries(formData);
+      try {
+        const response = await fetch('/api/v1/tasks/create', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify(data)
+        });
+        if (response.ok) {
+          fetchTasks();
+          e.target.reset();
+        } else {
+          alert('Error creating task');
+        }
+      } catch (error) {
+        console.error('Error:', error);
+      }
+    });
+
+    // Edit task
+    function editTask(id, title, description, status) {
+      document.getElementById('editTaskId').value = id;
+      document.getElementById('editTitle').value = title;
+      document.getElementById('editDescription').value = description;
+      document.getElementById('editStatus').value = status;
+      new bootstrap.Modal(document.getElementById('editTaskModal')).show();
+    }
+
+    document.getElementById('editTaskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('editTaskId').value;
+      const formData = new FormData(e.target);
+      const data = Object.fromEntries(formData);
+      try {
+        const response = await fetch(`/api/v1/tasks/${id}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify(data)
+        });
+        if (response.ok) {
+          fetchTasks();
+          bootstrap.Modal.getInstance(document.getElementById('editTaskModal')).hide();
+        } else {
+          alert('Error updating task');
+        }
+      } catch (error) {
+        console.error('Error:', error);
+      }
+    });
+
+    // Delete task
+    async function deleteTask(id) {
+      if (confirm('Are you sure you want to delete this task?')) {
+        try {
+          const response = await fetch(`/api/v1/tasks/${id}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${token}` }
+          });
+          if (response.ok) {
+            fetchTasks();
+          } else {
+            alert('Error deleting task');
+          }
+        } catch (error) {
+          console.error('Error:', error);
+        }
+      }
+    }
+
+    // Fetch users for admin
+    async function fetchUsers() {
+      try {
+        const response = await fetch('/api/v1/auth/users', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const users = await response.json();
+        const userSelect = document.getElementById('userId');
+        userSelect.innerHTML = '<option value="">Select User (leave empty for yourself)</option>';
+        users.forEach(u => {
+          const option = document.createElement('option');
+          option.value = u._id;
+          option.textContent = `${u.name} (${u.email})`;
+          userSelect.appendChild(option);
+        });
+      } catch (error) {
+        console.error('Error fetching users:', error);
+      }
+    }
+
+    // Load tasks on page load
+    fetchTasks();
+  </script>
+</body>
+</html>
+
